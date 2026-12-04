@@ -14,7 +14,8 @@ export interface CueTerm {
     direction: 'before' | 'after' | 'either';
 }
 
-export const connectorKinds = ['fallback', 'replace', 'contrast', 'report', 'negative-prefix'] as const;
+export const connectorKinds = ['fallback', 'replace', 'contrast', 'report', 'negative-prefix',
+    'maintain', 'cancel', 'pause'] as const;
 export type ConnectorKind = typeof connectorKinds[number];
 
 export interface Connector {
@@ -65,6 +66,14 @@ export const basePolicy: Policy = {
             ({ word, kind: 'fallback' as const })),
         ...['改成', '改为', '更正一下', '还是选', '我改主意了'].map(word =>
             ({ word, kind: 'replace' as const })),
+        ...['照刚才说的', '照之前说的', '就按刚才说的', '照旧', '同之前的安排', '跟刚才一样',
+            '还是原样', '还是照原样', '维持原样', '保持原样', '按原计划'].map(word =>
+            ({ word, kind: 'maintain' as const })),
+        ...['这条先撤掉', '这条取消', '那条取消', '那条先取消', '撤掉这项', '取消这项',
+            '先撤掉', '取消该要求', '这项不要了', '这条先取消', '那条不要了', '取消那个要求'].map(word =>
+            ({ word, kind: 'cancel' as const })),
+        ...['这条先停一下', '先不安排', '这条先暂停', '那条先暂停', '暂停这项', '先放一放'].map(word =>
+            ({ word, kind: 'pause' as const })),
         ...['但是', '不过', '而', '只是'].map(word => ({ word, kind: 'contrast' as const })),
         ...['新闻里说', '页面写着', '客服说', '别人说', '公告写着'].map(word => ({ word, kind: 'report' as const })),
         ...['不是', '并非', '不一定'].map(word => ({ word, kind: 'negative-prefix' as const })),

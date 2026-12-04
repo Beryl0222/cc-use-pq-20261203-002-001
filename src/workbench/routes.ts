@@ -2,7 +2,9 @@ import { absent, conflict, own, Problem } from '../types.js';
 import { interpret } from '../semantics/interpret.js';
 import { scoreSamples } from '../semantics/sample-metrics.js';
 import { compare } from '../semantics/comparison.js';
-import { addRevision, caseById, current, handoff, openReview, review } from './cases.js';
+import { addRevision, appendMessage, backfillMessage, buildThreadHandoff, caseById, closeCase,
+    current, deliveryStatus, handoff, openReview, reopenCase, resolveReference,
+    review, reviewMessage, viewThread, withdrawMessage } from './cases.js';
 import type { Actor, Repository, State } from './state.js';
 import * as field from './fields.js';
 import { caseTriage, checkPolicy, inspectCoverage, previewBatch, reconcileAnnotations } from './analysis-routes.js';
@@ -119,7 +121,7 @@ export const routes: Route[] = [
             if (own(state.cases,id)) {
                 conflict('case_exists','工单编号已使用');
             }
-            const opened = { id,revisions:[],deliveries:[] };
+            const opened = { id, status:'open' as const, revisions:[], thread:undefined, deliveries:[], threadDeliveries:[] };
             state.cases[id] = opened;
             addRevision(opened,bodyText(data),field.context(data.context),policy(state),actor.id);
             return opened;
@@ -169,6 +171,93 @@ export const routes: Route[] = [
         method:'GET',pattern:/^\/cases\/([^/]+)\/handoffs\/([^/]+)$/,name:'read_handoff',
         execute: ({state,ids}) => caseById(state.cases,ids[0]).deliveries.find(item => item.id === ids[1])
             ?? absent('handoff_missing','找不到该交接版本'),
+    },
+    {
+        method:'POST',pattern:/^\/cases\/([^/]+)\/references\/([^/]+)\/resolutions$/,name:'resolve_reference',
+        execute: ({state,actor,data,ids}) => {
+            requireRole(actor,'agent');
+            return resolveReference(caseById(state.cases,ids[0]),state.policies,{
+                referenceId:field.referenceId(ids[1]),
+                action:field.select(data.action,'核对结论',['bind','dismiss','reactivate','keep_withdrawn']),
+                target:field.optional(data.target,v => field.intentionId(v)),
+                reason:field.text(data.reason,'核对原因',500),
+            },actor.id);
+        },
+    },
+    {
+        method:'POST',pattern:/^\/cases\/([^/]+)\/messages$/,name:'append_message',
+        execute: ({state,actor,data,ids}) => {
+            requireRole(actor,'agent');
+            const item = caseById(state.cases,ids[0]);
+            const id = field.id(data.id,'留言编号');
+            return appendMessage(item,id,bodyText(data),
+                field.optional(data.context,field.context),policy(state),actor.id);
+        },
+    },
+    {
+        method:'POST',pattern:/^\/cases\/([^/]+)\/messages\/backfill$/,name:'backfill_message',
+        execute: ({state,actor,data,ids}) => {
+            requireRole(actor,'agent');
+            const item = caseById(state.cases,ids[0]);
+            return backfillMessage(item,field.id(data.id,'留言编号'),bodyText(data),
+                field.optional(data.context,field.context),policy(state),actor.id,
+                field.optional(data.after,v => field.id(v,'前接留言编号')),
+                field.optional(data.before,v => field.id(v,'后接留言编号')),
+                field.optional(data.position,v => field.int(v,'对话序号',1,2**31)));
+        },
+    },
+    {
+        method:'POST',pattern:/^\/cases\/([^/]+)\/messages\/([^/]+)\/withdraw$/,name:'withdraw_message',
+        execute: ({state,actor,data,ids}) => {
+            requireRole(actor,'agent');
+            return withdrawMessage(caseById(state.cases,ids[0]),ids[1],actor.id,
+                field.text(data.reason,'撤回原因',500));
+        },
+    },
+    {
+        method:'POST',pattern:/^\/cases\/([^/]+)\/message-reviews$/,name:'review_message',
+        execute: ({state,actor,data,ids}) => {
+            requireRole(actor,'agent');
+            return reviewMessage(caseById(state.cases,ids[0]),state.policies,{
+                messageId:field.id(data.messageId,'留言编号'),
+                key:field.decision(data.key),
+                action:field.select(data.action,'处理',['confirm','dismiss']),
+                reason:field.text(data.reason,'处理原因',500),
+                candidate:field.optional(data.candidate,v => field.id(v,'候选')),
+                polarity:field.optional(data.polarity,field.polarity),
+                evidence:field.optional(data.evidence,field.evidence),
+            },actor.id);
+        },
+    },
+    {
+        method:'GET',pattern:/^\/cases\/([^/]+)\/thread$/,name:'read_thread',
+        execute: ({state,ids}) => viewThread(caseById(state.cases,ids[0]),state.policies),
+    },
+    {
+        method:'POST',pattern:/^\/cases\/([^/]+)\/thread-handoffs$/,name:'handoff_thread',
+        execute: ({state,actor,data,ids}) => {
+            requireRole(actor,'agent');
+            return buildThreadHandoff(caseById(state.cases,ids[0]),state.policies,
+                field.id(data.id,'交接编号'),actor.id);
+        },
+    },
+    {
+        method:'GET',pattern:/^\/cases\/([^/]+)\/thread-handoffs\/([^/]+)\/status$/,name:'handoff_status',
+        execute: ({state,ids}) => deliveryStatus(caseById(state.cases,ids[0]),state.policies,ids[1]),
+    },
+    {
+        method:'POST',pattern:/^\/cases\/([^/]+)\/close$/,name:'close_case',
+        execute: ({state,actor,data,ids}) => {
+            requireRole(actor,'agent');
+            return closeCase(caseById(state.cases,ids[0]),actor.id,field.text(data.reason,'关闭原因',500));
+        },
+    },
+    {
+        method:'POST',pattern:/^\/cases\/([^/]+)\/reopen$/,name:'reopen_case',
+        execute: ({state,actor,data,ids}) => {
+            requireRole(actor,'agent');
+            return reopenCase(caseById(state.cases,ids[0]),actor.id,field.text(data.reason,'重开原因',500));
+        },
     },
     {
         method:'GET',pattern:/^\/cases\/([^/]+)\/policy-impact$/,name:'read_impact',

@@ -152,6 +152,20 @@ export function polarity(value: unknown) {
     return select(value,'态度',polarities);
 }
 
+export function referenceId(value: unknown): string {
+    if (typeof value !== 'string' || !/^[A-Za-z0-9_.-]{1,180}$/u.test(value)) {
+        invalid('id','待确认项编号只能包含字母、数字及 . _ - 字符');
+    }
+    return value;
+}
+
+export function intentionId(value: unknown): string {
+    if (typeof value !== 'string' || !/^i-[A-Za-z0-9_-]+-(?:quiet|window|aisle|adjacent|accessible|forward)\/[A-Za-z0-9_-]+\/[A-Za-z0-9_-]+$/u.test(value)) {
+        invalid('id','意向编号不符合系统生成格式');
+    }
+    return value;
+}
+
 export function query(params: URLSearchParams,key: string,fallback: number,min: number,max: number) {
     const value = params.get(key);
     if (value === null) {
